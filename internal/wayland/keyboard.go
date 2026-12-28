@@ -33,7 +33,9 @@ const (
 
 	fakeInputAuthenticate = 0
 	fakeInputKeyboardKey  = 10
+	fakeInputKeysym       = 12
 	fakeInputKeyVersion   = 4 // first version with keyboard_key
+	fakeInputSymVersion   = 6 // first version with keyboard_keysym
 	keyReleased           = 0
 	keyPressed            = 1
 )
@@ -47,6 +49,7 @@ type Keyboard struct {
 	conn *conn
 
 	registry, seat, seatKeyboard, fakeInput uint32
+	fakeInputVersion                        uint32
 
 	keymap []byte
 }
@@ -111,6 +114,23 @@ func (k *Keyboard) Press(code uint32) error {
 // Release lets go of a key held by Press.
 func (k *Keyboard) Release(code uint32) error {
 	return k.conn.send(k.fakeInput, fakeInputKeyboardKey, code, uint32(keyReleased))
+}
+
+// HasKeysyms reports whether the compositor supports PressKeysym and
+// ReleaseKeysym. KWin has done so since Fake Input version 6.
+func (k *Keyboard) HasKeysyms() bool {
+	return k.fakeInputVersion >= fakeInputSymVersion
+}
+
+// PressKeysym holds down a key that types an XKB keysym, even if no keyboard
+// layout has one. Call it only if HasKeysyms.
+func (k *Keyboard) PressKeysym(keysym uint32) error {
+	return k.conn.send(k.fakeInput, fakeInputKeysym, keysym, uint32(keyPressed))
+}
+
+// ReleaseKeysym lets go of a key held by PressKeysym.
+func (k *Keyboard) ReleaseKeysym(keysym uint32) error {
+	return k.conn.send(k.fakeInput, fakeInputKeysym, keysym, uint32(keyReleased))
 }
 
 // Sync waits until the compositor has processed every earlier Press and
@@ -184,7 +204,8 @@ func (k *Keyboard) handleGlobal(ev event) error {
 
 	case iface == "org_kde_kwin_fake_input" && k.fakeInput == 0 && version >= fakeInputKeyVersion:
 		k.fakeInput = k.conn.newID()
-		if err := k.conn.send(k.registry, registryBind, name, iface, uint32(fakeInputKeyVersion), k.fakeInput); err != nil {
+		k.fakeInputVersion = min(version, fakeInputSymVersion)
+		if err := k.conn.send(k.registry, registryBind, name, iface, k.fakeInputVersion, k.fakeInput); err != nil {
 			return err
 		}
 		return k.conn.send(k.fakeInput, fakeInputAuthenticate, "KWtype", "KDE Virtual Keyboard Input")

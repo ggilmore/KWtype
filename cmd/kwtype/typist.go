@@ -10,10 +10,14 @@ import (
 	"github.com/ggilmore/kwtype/internal/xkb"
 )
 
-// keyboard presses keys by Linux input event code.
+// keyboard presses keys by Linux input event code or, if HasKeysyms, by keysym.
 type keyboard interface {
 	Press(code uint32) error
 	Release(code uint32) error
+
+	HasKeysyms() bool
+	PressKeysym(keysym uint32) error
+	ReleaseKeysym(keysym uint32) error
 
 	// Sync waits until earlier key events have been processed.
 	Sync() error
@@ -98,6 +102,9 @@ func (t *typist) typeAll(text string, capsLock bool) (err error) {
 
 func (t *typist) typeChar(char rune) error {
 	key, ok := t.keymap.Find(char, t.layout)
+	if !ok && t.keyboard.HasKeysyms() {
+		return t.typeKeysym(char)
+	}
 	if !ok {
 		return t.typeCodepoint(char)
 	}
@@ -119,6 +126,24 @@ func (t *typist) typeChar(char rune) error {
 		return err
 	}
 	return t.chord(key.Code, modifiers...)
+}
+
+func (t *typist) typeKeysym(char rune) error {
+	keysym, ok := xkb.Keysym(char)
+	if !ok {
+		return fmt.Errorf("%w: no such keysym", errUntypeable)
+	}
+
+	// After a keysym, KWin leaves the focused window on the first layout but
+	// still reports the active one. Make them agree beforehand.
+	if err := t.switchLayout(0); err != nil {
+		return err
+	}
+	if err := t.keyboard.PressKeysym(keysym); err != nil {
+		return err
+	}
+	time.Sleep(t.hold)
+	return t.keyboard.ReleaseKeysym(keysym)
 }
 
 // typeCodepoint enters char as Ctrl+Shift+U, its hexadecimal code, then Space,

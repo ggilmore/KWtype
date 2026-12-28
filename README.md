@@ -4,7 +4,7 @@ A cli tool that provides virtual keyboard input on KDE Plasma Wayland.
 
 KWtype uses a privileged wayland protocol implemented only by KWin ([Fake Input](https://wayland.app/protocols/kde-fake-input)).
 
-There are two versions with the same behaviour and options: Go (`cmd/`, `internal/`) and the original C++ (`src/`). Install one of them.
+There are two versions with the same options: Go (`cmd/`, `internal/`) and the original C++ (`src/`). Install one of them.
 
 ## Go version
 
@@ -44,7 +44,7 @@ To try it, run this and focus a text field within three seconds:
 sleep 3; kwtype "KWtype works on KDE Wayland"
 ```
 
-Characters that no configured layout can type, such as curly quotes on a US layout, are entered as Ctrl+Shift+U and a hexadecimal code. Applications that don't support this show the code instead.
+Some characters are on no configured layout, such as curly quotes, long dashes and emoji on a US layout. The Go version sends these directly if KWin supports it (Fake Input version 6, as in Plasma 6.6). Otherwise, and always in the C++ version, they are entered as Ctrl+Shift+U and a hexadecimal code. Applications that don't support this show the code instead.
 
 ### With Handy
 

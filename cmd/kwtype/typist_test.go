@@ -14,9 +14,10 @@ import (
 // desktop records what a typist does, in order. It is both the keyboard and
 // the layout switcher.
 type desktop struct {
-	layout   uint32
-	events   []string
-	pressErr error
+	hasKeysyms bool
+	layout     uint32
+	events     []string
+	pressErr   error
 }
 
 func (d *desktop) Press(code uint32) error {
@@ -26,6 +27,20 @@ func (d *desktop) Press(code uint32) error {
 
 func (d *desktop) Release(code uint32) error {
 	d.events = append(d.events, fmt.Sprintf("-%d", code))
+	return nil
+}
+
+func (d *desktop) HasKeysyms() bool {
+	return d.hasKeysyms
+}
+
+func (d *desktop) PressKeysym(keysym uint32) error {
+	d.events = append(d.events, fmt.Sprintf("+%#x", keysym))
+	return d.pressErr
+}
+
+func (d *desktop) ReleaseKeysym(keysym uint32) error {
+	d.events = append(d.events, fmt.Sprintf("-%#x", keysym))
 	return nil
 }
 
@@ -115,6 +130,33 @@ func TestTypeAll(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run("sends keysyms for characters missing from every layout", func(t *testing.T) {
+		desktop := &desktop{hasKeysyms: true}
+		typist := newTypist(t, "us", desktop)
+
+		if err := typist.typeAll("a—🎉", false); err != nil {
+			t.Fatal(err)
+		}
+
+		if want := []string{"+30", "-30", "+0xaa9", "-0xaa9", "+0x101f389", "-0x101f389"}; !slices.Equal(desktop.events, want) {
+			t.Errorf("events = %v, want %v", desktop.events, want)
+		}
+	})
+
+	t.Run("sends keysyms from the first layout", func(t *testing.T) {
+		desktop := &desktop{hasKeysyms: true, layout: 1}
+		typist := newTypist(t, "us+ru:2", desktop)
+
+		if err := typist.typeAll("ф—ф", false); err != nil {
+			t.Fatal(err)
+		}
+
+		want := "+30 -30 sync layout0 +0xaa9 -0xaa9 sync layout1 +30 -30"
+		if got := strings.Join(desktop.events, " "); got != want {
+			t.Errorf("events:\n got %s\nwant %s", got, want)
+		}
+	})
 
 	t.Run("skips a character that no layout can enter and types the rest", func(t *testing.T) {
 		desktop := &desktop{}

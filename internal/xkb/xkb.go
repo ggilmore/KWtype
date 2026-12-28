@@ -42,6 +42,12 @@ func Parse(text []byte) (*Keymap, error) {
 	return keymap, nil
 }
 
+// Keysym returns the XKB keysym for char. ok is false if it has none.
+func Keysym(char rune) (keysym uint32, ok bool) {
+	keysym = uint32(C.xkb_utf32_to_keysym(C.uint32_t(char)))
+	return keysym, keysym != C.XKB_KEY_NoSymbol
+}
+
 // Key says how to type a character: press the key Code while Layout is active,
 // holding the modifiers that select Level.
 type Key struct {
@@ -58,8 +64,8 @@ type Key struct {
 func (k *Keymap) Find(char rune, preferred uint32) (key Key, ok bool) {
 	defer runtime.KeepAlive(k)
 
-	keysym := C.xkb_utf32_to_keysym(C.uint32_t(char))
-	if keysym == C.XKB_KEY_NoSymbol {
+	keysym, ok := Keysym(char)
+	if !ok {
 		return Key{}, false
 	}
 
@@ -79,7 +85,7 @@ func (k *Keymap) Find(char rune, preferred uint32) (key Key, ok bool) {
 				symCount := C.xkb_keymap_key_get_syms_by_level(k.ptr, code, layout, level, &syms)
 
 				for _, sym := range unsafe.Slice(syms, int(symCount)) {
-					if sym == keysym {
+					if uint32(sym) == keysym {
 						return Key{Code: uint32(code) - evdevOffset, Level: uint32(level), Layout: uint32(layout)}, true
 					}
 				}
