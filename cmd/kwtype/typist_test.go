@@ -64,56 +64,54 @@ func TestTypeAll(t *testing.T) {
 	tests := []struct {
 		name     string
 		symbols  string
-		layout   uint32
 		capsLock bool
-		texts    []string
+		text     string
 		want     string
 	}{
-		{name: "types nothing for no text", symbols: "us"},
-		{name: "taps unshifted keys", symbols: "us", texts: []string{"ab"}, want: "+30 -30 +48 -48"},
-		{name: "joins arguments without a separator", symbols: "us", texts: []string{"a", "b"}, want: "+30 -30 +48 -48"},
-		{name: "holds Shift", symbols: "us", texts: []string{"A"}, want: "+42 +30 -30 -42"},
-		{name: "holds AltGr", symbols: "de", texts: []string{"@"}, want: "+100 +16 -16 -100"},
-		{name: "holds Shift and AltGr", symbols: "us(intl)", texts: []string{"Á"}, want: "+42 +100 +30 -30 -42 -100"},
+		{name: "types nothing for empty text", symbols: "us"},
+		{name: "taps unshifted keys", symbols: "us", text: "ab", want: "+30 -30 +48 -48"},
+		{name: "holds Shift", symbols: "us", text: "A", want: "+42 +30 -30 -42"},
+		{name: "holds AltGr", symbols: "de", text: "@", want: "+100 +16 -16 -100"},
+		{name: "holds Shift and AltGr", symbols: "us(intl)", text: "Á", want: "+42 +100 +30 -30 -42 -100"},
 		{
-			name: "switches layout after syncing and restores it", symbols: "us+ru:2", texts: []string{"aфa"},
+			name: "switches layout after syncing and restores it", symbols: "us+ru:2", text: "aфa",
 			want: "+30 -30 sync layout1 +30 -30 sync layout0 +30 -30",
 		},
 		{
-			name: "restores a layout left active by the last character", symbols: "us+ru:2", texts: []string{"ф"},
+			name: "restores a layout left active by the last character", symbols: "us+ru:2", text: "ф",
 			want: "sync layout1 +30 -30 sync layout0",
 		},
 		{
-			name: "enters characters missing from the layout by codepoint", symbols: "us", texts: []string{"é"},
+			name: "enters characters missing from the layout by codepoint", symbols: "us", text: "é",
 			want: "+29 +42 +22 -22 -29 -42 +18 -18 +10 -10 +57 -57",
 		},
 		{
-			name: "enters codepoints without switching layout", symbols: "ru+us:2", texts: []string{"é"},
+			name: "enters codepoints without switching layout", symbols: "ru+us:2", text: "é",
 			want: "+29 +42 +22 -22 -29 -42 +18 -18 +10 -10 +57 -57",
 		},
 		{
-			name: "enters codepoint digits without Shift", symbols: "fr", texts: []string{"–"}, // 2013
+			name: "enters codepoint digits without Shift", symbols: "fr", text: "–", // 2013
 			want: "+29 +42 +22 -22 -29 -42 +3 -3 +11 -11 +2 -2 +4 -4 +57 -57",
 		},
 		{
-			name: "turns Caps Lock off and back on", symbols: "us", capsLock: true, texts: []string{"a"},
+			name: "turns Caps Lock off and back on", symbols: "us", capsLock: true, text: "a",
 			want: "+58 -58 +30 -30 +58 -58",
 		},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			desktop := &desktop{layout: test.layout}
+			desktop := &desktop{}
 			typist := newTypist(t, test.symbols, desktop)
 
-			if err := typist.typeAll(test.texts, test.capsLock); err != nil {
+			if err := typist.typeAll(test.text, test.capsLock); err != nil {
 				t.Fatal(err)
 			}
 
 			if got := strings.Join(desktop.events, " "); got != test.want {
 				t.Errorf("events:\n got %s\nwant %s", got, test.want)
 			}
-			if desktop.layout != test.layout {
-				t.Errorf("layout left at %d, want %d", desktop.layout, test.layout)
+			if desktop.layout != 0 {
+				t.Errorf("layout left at %d, want 0", desktop.layout)
 			}
 		})
 	}
@@ -122,7 +120,7 @@ func TestTypeAll(t *testing.T) {
 		desktop := &desktop{}
 		typist := newTypist(t, "ru", desktop)
 
-		err := typist.typeAll([]string{"фéф"}, false)
+		err := typist.typeAll("фéф", false)
 		if !errors.Is(err, errSkipped) {
 			t.Fatalf("typeAll error = %v, want errSkipped", err)
 		}
@@ -137,7 +135,7 @@ func TestTypeAll(t *testing.T) {
 		desktop := &desktop{pressErr: pressErr}
 		typist := newTypist(t, "us", desktop)
 
-		err := typist.typeAll([]string{"ab"}, false)
+		err := typist.typeAll("ab", false)
 		if !errors.Is(err, pressErr) {
 			t.Fatalf("typeAll error = %v, want %v", err, pressErr)
 		}

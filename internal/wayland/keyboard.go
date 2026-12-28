@@ -3,6 +3,7 @@
 package wayland
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"os"
@@ -65,7 +66,7 @@ func OpenKeyboard(timeout time.Duration) (*Keyboard, error) {
 	}
 
 	keyboard := &Keyboard{conn: conn}
-	if err := keyboard.setup(timeout); err != nil {
+	if err := keyboard.setup(time.Now().Add(timeout)); err != nil {
 		conn.close()
 		return nil, fmt.Errorf("set up virtual keyboard: %w", err)
 	}
@@ -73,24 +74,25 @@ func OpenKeyboard(timeout time.Duration) (*Keyboard, error) {
 	return keyboard, nil
 }
 
-func (k *Keyboard) setup(timeout time.Duration) error {
+func (k *Keyboard) setup(deadline time.Time) error {
 	k.registry = k.conn.newID()
 	if err := k.conn.send(displayID, displayGetRegistry, k.registry); err != nil {
 		return err
 	}
-	if err := k.sync(timeout); err != nil {
+	if err := k.sync(deadline); err != nil {
 		return err
 	}
 	if k.fakeInput == 0 {
 		return ErrNoFakeInput
 	}
 
-	if err := k.conn.socket.SetReadDeadline(time.Now().Add(timeout)); err != nil {
-		return err
-	}
 	for k.keymap == nil {
-		if err := k.handleNext(); err != nil {
+		ev, err := k.conn.next()
+		if err != nil {
 			return fmt.Errorf("wait for keymap: %w", err)
+		}
+		if err := k.handle(ev); err != nil {
+			return err
 		}
 	}
 	return nil
@@ -114,16 +116,16 @@ func (k *Keyboard) Release(code uint32) error {
 // Sync waits until the compositor has processed every earlier Press and
 // Release, and reports any protocol error they caused.
 func (k *Keyboard) Sync() error {
-	return k.sync(5 * time.Second)
+	return k.sync(time.Now().Add(5 * time.Second))
 }
 
-func (k *Keyboard) sync(timeout time.Duration) error {
+func (k *Keyboard) sync(deadline time.Time) error {
 	callback := k.conn.newID()
 	if err := k.conn.send(displayID, displaySync, callback); err != nil {
 		return err
 	}
 
-	if err := k.conn.socket.SetReadDeadline(time.Now().Add(timeout)); err != nil {
+	if err := k.conn.socket.SetReadDeadline(deadline); err != nil {
 		return err
 	}
 	for {
@@ -146,15 +148,6 @@ func (k *Keyboard) Close() error {
 	return k.conn.close()
 }
 
-func (k *Keyboard) handleNext() error {
-	ev, err := k.conn.next()
-	if err != nil {
-		return err
-	}
-
-	return k.handle(ev)
-}
-
 func (k *Keyboard) handle(ev event) error {
 	switch {
 	case ev.object == displayID && ev.opcode == displayError:
@@ -170,34 +163,18 @@ func (k *Keyboard) handle(ev event) error {
 }
 
 func protocolError(ev event) error {
-	object, err := ev.uint32()
-	if err != nil {
-		return err
-	}
-	code, err := ev.uint32()
-	if err != nil {
-		return err
-	}
-	message, err := ev.string()
-	if err != nil {
-		return err
+	object, code, message := ev.uint32(), ev.uint32(), ev.string()
+	if ev.err != nil {
+		return ev.err
 	}
 
 	return fmt.Errorf("protocol error %d on object %d: %s", code, object, message)
 }
 
 func (k *Keyboard) handleGlobal(ev event) error {
-	name, err := ev.uint32()
-	if err != nil {
-		return err
-	}
-	iface, err := ev.string()
-	if err != nil {
-		return err
-	}
-	version, err := ev.uint32()
-	if err != nil {
-		return err
+	name, iface, version := ev.uint32(), ev.string(), ev.uint32()
+	if ev.err != nil {
+		return ev.err
 	}
 
 	switch {
@@ -216,9 +193,9 @@ func (k *Keyboard) handleGlobal(ev event) error {
 }
 
 func (k *Keyboard) handleCapabilities(ev event) error {
-	capabilities, err := ev.uint32()
-	if err != nil {
-		return err
+	capabilities := ev.uint32()
+	if ev.err != nil {
+		return ev.err
 	}
 	if capabilities&seatCapabilityKeyboard == 0 || k.seatKeyboard != 0 {
 		return nil
@@ -236,13 +213,9 @@ func (k *Keyboard) handleKeymap(ev event) error {
 	file := os.NewFile(uintptr(fd), "keymap")
 	defer file.Close()
 
-	format, err := ev.uint32()
-	if err != nil {
-		return err
-	}
-	size, err := ev.uint32()
-	if err != nil {
-		return err
+	format, size := ev.uint32(), ev.uint32()
+	if ev.err != nil {
+		return ev.err
 	}
 	if format != keymapFormatText {
 		return fmt.Errorf("unsupported keymap format %d", format)
@@ -259,6 +232,6 @@ func (k *Keyboard) handleKeymap(ev event) error {
 	}
 	defer syscall.Munmap(mapped)
 
-	k.keymap = append([]byte(nil), mapped...)
+	k.keymap = bytes.Clone(mapped)
 	return nil
 }

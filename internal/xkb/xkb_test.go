@@ -76,15 +76,11 @@ func TestFind(t *testing.T) {
 }
 
 func TestParse(t *testing.T) {
-	t.Run("rejects an invalid keymap", func(t *testing.T) {
-		if _, err := Parse([]byte("not a keymap")); err == nil {
-			t.Error("Parse succeeded")
-		}
-	})
-
-	t.Run("rejects an empty keymap", func(t *testing.T) {
-		if _, err := Parse(nil); err == nil {
-			t.Error("Parse succeeded")
+	t.Run("rejects invalid keymaps", func(t *testing.T) {
+		for _, text := range []string{"", "not a keymap"} {
+			if _, err := Parse([]byte(text)); err == nil {
+				t.Errorf("Parse(%q) succeeded", text)
+			}
 		}
 	})
 }

@@ -110,23 +110,15 @@ func TestOpenKeyboard(t *testing.T) {
 			c.emit(seatID, seatCapabilities, uint32(seatCapabilityKeyboard))
 
 			getKeyboard := c.receive(seatID, seatGetKeyboard)
-			seatKeyboard, err := getKeyboard.uint32()
-			if err != nil {
-				t.Error(err)
-			}
+			seatKeyboard := getKeyboard.uint32()
 			c.emitKeymap(seatKeyboard, keymapText)
 
 			for range 2 {
 				request := c.receive(fakeInputID, fakeInputKeyboardKey)
-				code, _ := request.uint32()
-				state, _ := request.uint32()
-				keys = append(keys, [2]uint32{code, state})
+				keys = append(keys, [2]uint32{request.uint32(), request.uint32()})
 			}
 			sync := c.receive(displayID, displaySync)
-			callback, err := sync.uint32()
-			if err != nil {
-				t.Error(err)
-			}
+			callback := sync.uint32()
 			c.emit(callback, callbackDone, uint32(0))
 		})
 

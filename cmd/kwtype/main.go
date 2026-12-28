@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/godbus/dbus/v5"
@@ -40,7 +41,7 @@ func main() {
 		return
 	}
 
-	err = run(flags.Args(), time.Duration(*hold)*time.Millisecond, time.Duration(*delay)*time.Millisecond)
+	err = run(strings.Join(flags.Args(), ""), time.Duration(*hold)*time.Millisecond, time.Duration(*delay)*time.Millisecond)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "Error:", err)
 		if errors.Is(err, wayland.ErrNoFakeInput) {
@@ -53,7 +54,7 @@ func main() {
 	}
 }
 
-func run(texts []string, hold, delay time.Duration) error {
+func run(text string, hold, delay time.Duration) error {
 	keyboard, err := wayland.OpenKeyboard(time.Second)
 	if err != nil {
 		return err
@@ -79,7 +80,7 @@ func run(texts []string, hold, delay time.Duration) error {
 		hold:     hold,
 		delay:    delay,
 	}
-	err = typist.typeAll(texts, capsLockOn("/sys/class/leds"))
+	err = typist.typeAll(text, capsLockOn("/sys/class/leds"))
 
 	// Exiting before KWin has read the last keys could drop them.
 	return errors.Join(err, keyboard.Sync())

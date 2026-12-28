@@ -50,9 +50,6 @@ type Key struct {
 	Layout uint32 // zero-based layout index
 }
 
-// evdevOffset is the difference between XKB keycodes and Linux event codes.
-const evdevOffset = 8
-
 // Find returns the key that types char. It searches the preferred layout first,
 // so characters shared by several layouts don't cause a layout switch. ok is
 // false if no layout can type char.
@@ -66,21 +63,24 @@ func (k *Keymap) Find(char rune, preferred uint32) (key Key, ok bool) {
 		return Key{}, false
 	}
 
-	layoutCount := uint32(C.xkb_keymap_num_layouts(k.ptr))
+	// XKB keycodes are Linux event codes plus this offset.
+	const evdevOffset = 8
+
+	layoutCount := C.xkb_keymap_num_layouts(k.ptr)
 	first, last := C.xkb_keymap_min_keycode(k.ptr), C.xkb_keymap_max_keycode(k.ptr)
 	for i := range layoutCount {
-		layout := (preferred + i) % layoutCount
+		layout := (C.xkb_layout_index_t(preferred) + i) % layoutCount
 
 		for code := first; code <= last; code++ {
-			levelCount := C.xkb_keymap_num_levels_for_key(k.ptr, code, C.xkb_layout_index_t(layout))
+			levelCount := C.xkb_keymap_num_levels_for_key(k.ptr, code, layout)
 
 			for level := range levelCount {
 				var syms *C.xkb_keysym_t
-				symCount := C.xkb_keymap_key_get_syms_by_level(k.ptr, code, C.xkb_layout_index_t(layout), level, &syms)
+				symCount := C.xkb_keymap_key_get_syms_by_level(k.ptr, code, layout, level, &syms)
 
 				for _, sym := range unsafe.Slice(syms, int(symCount)) {
 					if sym == keysym {
-						return Key{Code: uint32(code) - evdevOffset, Level: uint32(level), Layout: layout}, true
+						return Key{Code: uint32(code) - evdevOffset, Level: uint32(level), Layout: uint32(layout)}, true
 					}
 				}
 			}

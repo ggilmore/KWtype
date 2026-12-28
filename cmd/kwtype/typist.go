@@ -35,7 +35,7 @@ type typist struct {
 	hold  time.Duration // between pressing and releasing a key
 	delay time.Duration // between characters
 
-	layout uint32 // active layout, maintained by typeAll
+	layout uint32 // active layout
 }
 
 // Linux input event codes, from linux/input-event-codes.h.
@@ -48,13 +48,15 @@ const (
 	keyRightAlt  = 100
 )
 
-// errSkipped means that some characters could not be typed.
+// errSkipped means that typeAll had to leave some characters out.
 var errSkipped = errors.New("some characters could not be typed")
 
-// typeAll types each text in turn, with nothing between them, then restores the
-// original layout. Set capsLock if Caps Lock is on, to turn it off meanwhile.
-// It returns errSkipped if it had to leave characters out.
-func (t *typist) typeAll(texts []string, capsLock bool) (err error) {
+// errUntypeable means that the keymap has no way to enter a character.
+var errUntypeable = errors.New("cannot be typed")
+
+// typeAll types text, then restores the original layout. Set capsLock if Caps
+// Lock is on, to turn it off meanwhile.
+func (t *typist) typeAll(text string, capsLock bool) (err error) {
 	original, err := t.layouts.Current()
 	if err != nil {
 		return fmt.Errorf("get keyboard layout: %w", err)
@@ -75,31 +77,23 @@ func (t *typist) typeAll(texts []string, capsLock bool) (err error) {
 		}
 	}()
 
-	skipped := false
-	first := true
-	for _, text := range texts {
-		for _, char := range text {
-			if !first {
-				time.Sleep(t.delay)
-			}
-			first = false
+	var skipped error
+	for i, char := range text {
+		if i > 0 {
+			time.Sleep(t.delay)
+		}
 
-			err := t.typeChar(char)
-			if errors.Is(err, errSkipped) {
-				fmt.Fprintf(t.warnings, "Skipped %q (U+%04X): %v\n", char, char, err)
-				skipped = true
-				continue
-			}
-			if err != nil {
-				return fmt.Errorf("type %q: %w", char, err)
-			}
+		err := t.typeChar(char)
+		if errors.Is(err, errUntypeable) {
+			fmt.Fprintf(t.warnings, "Skipped %q (U+%04X): %v\n", char, char, err)
+			skipped = errSkipped
+			continue
+		}
+		if err != nil {
+			return fmt.Errorf("type %q: %w", char, err)
 		}
 	}
-
-	if skipped {
-		return errSkipped
-	}
-	return nil
+	return skipped
 }
 
 func (t *typist) typeChar(char rune) error {
@@ -108,7 +102,23 @@ func (t *typist) typeChar(char rune) error {
 		return t.typeCodepoint(char)
 	}
 
-	return t.typeKey(key)
+	var modifiers []uint32
+	switch key.Level {
+	case 0:
+	case 1:
+		modifiers = []uint32{keyLeftShift}
+	case 2:
+		modifiers = []uint32{keyRightAlt}
+	case 3:
+		modifiers = []uint32{keyLeftShift, keyRightAlt}
+	default:
+		return fmt.Errorf("%w: unsupported level %d of key %d", errUntypeable, key.Level+1, key.Code)
+	}
+
+	if err := t.switchLayout(key.Layout); err != nil {
+		return err
+	}
+	return t.chord(key.Code, modifiers...)
 }
 
 // typeCodepoint enters char as Ctrl+Shift+U, its hexadecimal code, then Space,
@@ -120,7 +130,7 @@ func (t *typist) typeCodepoint(char rune) error {
 	for _, digit := range strconv.FormatInt(int64(char), 16) {
 		key, ok := t.keymap.Find(digit, t.layout)
 		if !ok {
-			return fmt.Errorf("%w: no layout can type %q", errSkipped, digit)
+			return fmt.Errorf("%w: no layout can type %q", errUntypeable, digit)
 		}
 		digitCodes = append(digitCodes, key.Code)
 	}
@@ -135,26 +145,6 @@ func (t *typist) typeCodepoint(char rune) error {
 		}
 	}
 	return t.tap(keySpace)
-}
-
-func (t *typist) typeKey(key xkb.Key) error {
-	var modifiers []uint32
-	switch key.Level {
-	case 0:
-	case 1:
-		modifiers = []uint32{keyLeftShift}
-	case 2:
-		modifiers = []uint32{keyRightAlt}
-	case 3:
-		modifiers = []uint32{keyLeftShift, keyRightAlt}
-	default:
-		return fmt.Errorf("%w: unsupported level %d of key %d", errSkipped, key.Level+1, key.Code)
-	}
-
-	if err := t.switchLayout(key.Layout); err != nil {
-		return err
-	}
-	return t.chord(key.Code, modifiers...)
 }
 
 // chord taps a key while holding modifiers.
@@ -192,7 +182,6 @@ func (t *typist) switchLayout(layout uint32) error {
 	if err := t.setLayout(layout); err != nil {
 		return err
 	}
-	t.layout = layout
 
 	confirmed := false
 	for range 50 {
@@ -219,5 +208,6 @@ func (t *typist) setLayout(layout uint32) error {
 	if err := t.layouts.Set(layout); err != nil {
 		return fmt.Errorf("set keyboard layout: %w", err)
 	}
+	t.layout = layout
 	return nil
 }

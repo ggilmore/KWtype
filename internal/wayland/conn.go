@@ -77,9 +77,11 @@ func padded(size int) int {
 	return (size + 3) &^ 3
 }
 
+// event holds a received message. Decode its arguments in order, then check err.
 type event struct {
 	object, opcode uint32
 	args           []byte
+	err            error // first decoding failure
 }
 
 // next blocks until the compositor sends an event.
@@ -157,27 +159,26 @@ func (c *conn) close() error {
 }
 
 // uint32 removes and returns the next argument.
-func (e *event) uint32() (uint32, error) {
+func (e *event) uint32() uint32 {
 	if len(e.args) < 4 {
-		return 0, errMalformed
+		e.err = errMalformed
+		return 0
 	}
 
 	value := binary.NativeEndian.Uint32(e.args)
 	e.args = e.args[4:]
-	return value, nil
+	return value
 }
 
 // string removes and returns the next argument.
-func (e *event) string() (string, error) {
-	size, err := e.uint32()
-	if err != nil {
-		return "", err
-	}
+func (e *event) string() string {
+	size := e.uint32()
 	if size == 0 || int64(size) > int64(len(e.args)) || padded(int(size)) > len(e.args) {
-		return "", errMalformed
+		e.err = errMalformed
+		return ""
 	}
 
 	value := string(e.args[:size-1])
 	e.args = e.args[padded(int(size)):]
-	return value, nil
+	return value
 }

@@ -30,16 +30,9 @@ func (l kwinLayouts) Set(layout uint32) error {
 // capsLockOn reports whether a Caps Lock light is on. ledDir is normally
 // /sys/class/leds. Wayland clients can't ask for this without keyboard focus.
 func capsLockOn(ledDir string) bool {
-	entries, err := os.ReadDir(ledDir)
-	if err != nil {
-		return false
-	}
-
-	for _, entry := range entries {
-		if !strings.Contains(entry.Name(), "capslock") {
-			continue
-		}
-		text, err := os.ReadFile(filepath.Join(ledDir, entry.Name(), "brightness"))
+	paths, _ := filepath.Glob(filepath.Join(ledDir, "*capslock*", "brightness"))
+	for _, path := range paths {
+		text, err := os.ReadFile(path)
 		if err != nil {
 			continue
 		}
