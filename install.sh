@@ -8,7 +8,8 @@ apps=$prefix/share/applications
 
 cd "$(dirname "$0")"
 mkdir -p build
-go build -o build/kwtype ./cmd/kwtype
+# Fedora's Go package turns off fetching the Go release that go.mod asks for.
+GOTOOLCHAIN=${GOTOOLCHAIN:-auto} go build -o build/kwtype ./cmd/kwtype
 
 if [ -e "$bin" ]; then
 	echo "Replacing the existing $bin"

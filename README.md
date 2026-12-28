@@ -8,7 +8,7 @@ There are two versions with the same behaviour and options: Go (`cmd/`, `interna
 
 ## Go version
 
-Needs Go 1.24 or later, a C compiler and xkbcommon. On Fedora:
+Needs Go, a C compiler and xkbcommon. If your Go is older than 1.27.5, `install.sh` has it download that release. On Fedora:
 
 ```
 sudo dnf install golang gcc pkgconf-pkg-config libxkbcommon-devel
